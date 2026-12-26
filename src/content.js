@@ -33,6 +33,12 @@
       listNote: '',
       listSource: '',
       autoSync: false,
+      bulkRunning: false,
+      bulkDone: 0,
+      bulkTotal: 0,
+      bulkNote: '',
+      scanDelayMs: 0,
+      syncDelayMs: 0,
     };
   }
 
@@ -187,19 +193,33 @@
   }
 
   function listBody() {
+    const n = (fn) => state.list.filter(fn).length;
+    const normalCount = n((x) => x.phase === 'done' && x.report && x.report.status === 'normal');
+    const badCount = n((x) => x.phase === 'done' && x.report && x.report.status === 'sanctioned');
+    const unknownCount = n((x) => x.phase === 'done' && x.report && x.report.status === 'unknown');
+    const pct = state.listTotal ? Math.round((state.listDone / state.listTotal) * 100) : 0;
+    const bpct = state.bulkTotal ? Math.round((state.bulkDone / state.bulkTotal) * 100) : 0;
     const head = `<div class="fsg-list-head">
       <span>已识别 <b>${state.list.length}</b> 个 fork</span>
       <span class="fsg-list-meta">${state.listRunning
         ? `判定中 ${state.listDone}/${state.listTotal}`
-        : `正常 ${state.list.filter((x) => x.phase === 'done' && x.report && x.report.status === 'normal').length} · 被制裁 ${state.list.filter((x) => x.phase === 'done' && x.report && x.report.status === 'sanctioned').length}`}</span>
-    </div>`;
+        : `正常 ${normalCount} · 被制裁 ${badCount} · 无法判定 ${unknownCount}`}</span>
+    </div>
+    ${state.listRunning ? `<div class="fsg-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><div class="fsg-progress-bar" style="width:${pct}%"></div></div>
+      <div class="fsg-progress-txt">逐个限速判定中 ${state.listDone}/${state.listTotal}（${pct}%）· 每仓间隔 ${state.scanDelayMs || 700}ms，避免触发 API 限流</div>` : ''}`;
     if (state.listRunning && !state.list.length) {
       return `<div class="fsg-loading">正在读取全部 fork 列表…</div>`;
     }
     if (!state.list.length) {
       return `<div class="fsg-empty">未读取到 fork 仓库。<br>请确认当前登录账号即仓库所有者，或打开你的仓库列表页：<code>github.com/&lt;你&gt;?tab=repositories</code> 再点 ↻。</div>`;
     }
-    return head + listRows() + (state.listNote ? `<div class="fsg-note">${esc(state.listNote)}</div>` : '');
+    const toolbar = state.listRunning ? '' : `<div class="fsg-list-toolbar">
+      <button class="fsg-btn fsg-btn--primary fsg-btn--sm" data-act="sync-all" ${state.bulkRunning || normalCount === 0 ? 'disabled' : ''}>${state.bulkRunning ? `同步中 ${state.bulkDone}/${state.bulkTotal}` : `一键同步全部可同步（${normalCount}）`}</button>
+      <span class="fsg-list-hint">${state.bulkRunning ? '串行同步，每条间隔 ' + (state.syncDelayMs || 1200) + 'ms' : '只同步「正常 · 可同步」的行'}</span>
+    </div>
+    ${state.bulkRunning ? `<div class="fsg-progress fsg-progress--bulk" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${bpct}"><div class="fsg-progress-bar" style="width:${bpct}%"></div></div>
+      <div class="fsg-progress-txt">批量同步 ${state.bulkDone}/${state.bulkTotal}（${bpct}%）${state.bulkNote ? ' · ' + esc(state.bulkNote) : ''}</div>` : ''}`;
+    return head + toolbar + listRows() + (state.listNote ? `<div class="fsg-note">${esc(state.listNote)}</div>` : '');
   }
 
   function listEvidence(item) {
@@ -334,24 +354,24 @@
     }
     render();
 
-    const queue = state.list.slice();
-    const workers = Array.from({ length: 3 }, () => (async () => {
-      while (queue.length && state.key === myKey) {
-        const item = queue.shift();
-        item.phase = 'running';
-        render();
-        try {
-          item.report = await FSG.judgeUpstream(item.upstream, cfg, { owner: item.owner, repo: item.repo }, { force: false });
-          item.phase = 'done';
-        } catch (err) {
-          item.phase = 'error';
-          item.error = String(err);
-        }
-        state.listDone++;
-        render();
+    // 串行 + 间隔：每个仓库判定完停 scanDelayMs 再下一个，配合 judge.js 内的 API 节流，
+    // 避免瞬间并发打爆匿名限额（60 次/小时）。
+    state.scanDelayMs = cfg.scanDelayMs;
+    for (const item of state.list) {
+      if (state.key !== myKey) return;
+      item.phase = 'running';
+      render();
+      try {
+        item.report = await FSG.judgeUpstream(item.upstream, cfg, { owner: item.owner, repo: item.repo }, { force: false });
+        item.phase = 'done';
+      } catch (err) {
+        item.phase = 'error';
+        item.error = String(err);
       }
-    })());
-    await Promise.all(workers);
+      state.listDone++;
+      render();
+      if (state.listDone < state.listTotal) await sleep(cfg.scanDelayMs);
+    }
     if (state.key !== myKey) return;
     state.listRunning = false;
     render();
@@ -535,7 +555,53 @@
     }
     item.syncing = false;
     item.syncNote = describeSync(result);
+    item.synced = !!(result && result.ok);
     render();
+  }
+
+  /* 批量同步：只处理状态为「正常 · 可同步」的行，串行 + 间隔，带进度条。 */
+  async function syncAllNormal() {
+    if (state.bulkRunning || state.listRunning) return;
+    const myKey = state.key;
+    const cfg = await FSG.readConfig();
+    if (state.key !== myKey) return;
+    const targets = state.list.filter((it) => it.phase === 'done' && it.report && it.report.status === 'normal');
+    if (!targets.length) {
+      state.listNote = '没有可同步的仓库（只有状态为「正常 · 可同步」的行会被同步）。';
+      render();
+      return;
+    }
+    state.syncDelayMs = cfg.syncDelayMs;
+    state.bulkRunning = true;
+    state.bulkDone = 0;
+    state.bulkTotal = targets.length;
+    state.bulkNote = '';
+    render();
+
+    for (const item of targets) {
+      if (state.key !== myKey) break;
+      item.syncing = true;
+      item.syncNote = '';
+      render();
+      let result;
+      try {
+        result = await syncViaBackground(item.owner, item.repo);
+        if (!result.ok && result.reason === 'need-tab') {
+          result = await openSyncTab(item.owner, item.repo);
+        }
+      } catch (err) {
+        result = { ok: false, reason: String(err) };
+      }
+      item.syncing = false;
+      item.synced = !!(result && result.ok);
+      item.syncNote = describeSync(result);
+      state.bulkDone++;
+      state.bulkNote = `${item.full}：${item.synced ? '已同步' : '失败 — ' + item.syncNote}`;
+      render();
+      if (state.bulkDone < state.bulkTotal) await sleep(cfg.syncDelayMs);
+    }
+    state.bulkRunning = false;
+    if (state.key === myKey) render();
   }
 
   /* ---------- 事件 ---------- */
@@ -545,6 +611,7 @@
     if (!btn) return;
     const act = btn.getAttribute('data-act');
     if (act === 'refresh') {
+      if (state.bulkRunning) return;
       if (state.route.kind === 'repo') runRepoAnalysis(true);
       else if (state.route.kind === 'list') runListScan();
     } else if (act === 'collapse') {
@@ -556,6 +623,8 @@
       doSync();
     } else if (act === 'sync-row') {
       doSyncRow(Number(btn.getAttribute('data-idx')));
+    } else if (act === 'sync-all') {
+      syncAllNormal();
     }
   }
 

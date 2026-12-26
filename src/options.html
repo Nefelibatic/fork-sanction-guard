@@ -44,6 +44,19 @@
     </div>
   </div>
 
+  <div class="row">
+    <div>
+      <label for="scanDelayMs">判定间隔（毫秒）</label>
+      <div class="hint">列表页逐个判定每个仓库之间的停顿，避免瞬间请求触发 API 限流。默认 700。</div>
+      <input id="scanDelayMs" type="number" min="200" max="10000" step="50" value="700">
+    </div>
+    <div>
+      <label for="syncDelayMs">批量同步间隔（毫秒）</label>
+      <div class="hint">「一键同步全部可同步」时每条同步之间的停顿。默认 1200。</div>
+      <input id="syncDelayMs" type="number" min="200" max="20000" step="50" value="1200">
+    </div>
+  </div>
+
   <label for="token">GitHub Personal Access Token（可选）</label>
   <div class="hint">用于提高 API 限额、读取私有仓库上游、以及在找不到原生 Sync fork 按钮时调用 <code>POST /repos/{owner}/{repo}/merge-upstream</code>。只需 <code>repo</code> 权限（公开仓库只读可给 <code>public_repo</code>）。留空则使用匿名 API（60 次/小时）。</div>
   <input id="token" type="password" autocomplete="off" spellcheck="false" placeholder="ghp_… 或 github_pat_…">
@@ -61,3 +74,4 @@
 <script src="options.js"></script>
 </body>
 </html>
+

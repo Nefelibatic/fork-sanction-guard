@@ -6,6 +6,8 @@ const DEFAULTS = {
   cacheTtlMs: 600000,
   token: '',
   scanListPage: true,
+  scanDelayMs: 700,
+  syncDelayMs: 1200,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -18,6 +20,8 @@ function load() {
     $('cacheTtlMs').value = Math.max(1, Math.round(cfg.cacheTtlMs / 60000));
     $('token').value = cfg.token || '';
     $('scanListPage').checked = !!cfg.scanListPage;
+    $('scanDelayMs').value = cfg.scanDelayMs;
+    $('syncDelayMs').value = cfg.syncDelayMs;
   });
 }
 
@@ -27,6 +31,8 @@ function save() {
   const cacheMinutes = Math.max(1, parseInt($('cacheTtlMs').value, 10) || 10);
   const token = $('token').value.trim();
   const scanListPage = $('scanListPage').checked;
+  const scanDelayMs = Math.max(200, parseInt($('scanDelayMs').value, 10) || DEFAULTS.scanDelayMs);
+  const syncDelayMs = Math.max(200, parseInt($('syncDelayMs').value, 10) || DEFAULTS.syncDelayMs);
 
   chrome.storage.sync.set({
     staleDays,
@@ -34,6 +40,8 @@ function save() {
     cacheTtlMs: cacheMinutes * 60000,
     token,
     scanListPage,
+    scanDelayMs,
+    syncDelayMs,
   }, () => {
     $('status').textContent = '已保存';
     setTimeout(() => { $('status').textContent = ''; }, 1800);
@@ -42,3 +50,4 @@ function save() {
 
 document.addEventListener('DOMContentLoaded', load);
 $('save').addEventListener('click', save);
+

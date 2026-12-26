@@ -458,3 +458,49 @@
 .fsg-list-up a:hover {
   text-decoration: underline;
 }
+
+/* ---------- 进度条 / 批量同步 ---------- */
+
+.fsg-progress {
+  height: 6px;
+  margin: 8px 0 4px;
+  border-radius: 999px;
+  background: #eaeef2;
+  overflow: hidden;
+}
+
+.fsg-progress-bar {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #1f883d, #2da44e);
+  transition: width .25s ease;
+}
+
+.fsg-progress--bulk .fsg-progress-bar {
+  background: linear-gradient(90deg, #0969da, #54aeff);
+}
+
+.fsg-progress-txt {
+  font-size: 11px;
+  color: #57606a;
+  margin-bottom: 6px;
+  overflow-wrap: anywhere;
+}
+
+.fsg-list-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0 4px;
+  flex-wrap: wrap;
+}
+
+.fsg-list-hint {
+  font-size: 11px;
+  color: #57606a;
+}
+
+.fsg-btn[disabled] {
+  opacity: .55;
+  cursor: not-allowed;
+}

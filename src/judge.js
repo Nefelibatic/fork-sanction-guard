@@ -16,7 +16,25 @@
     cacheTtlMs: 600000,
     token: '',
     scanListPage: true,
+    scanDelayMs: 700,
+    syncDelayMs: 1200,
   };
+
+  // API 全局最小请求间隔（毫秒）：所有 apiGet 串行排队，避免瞬间并发触发二级限流
+  const API_MIN_INTERVAL_MS = 400;
+  let apiQueue = Promise.resolve();
+  let lastApiAt = 0;
+
+  function apiThrottle() {
+    const run = () => new Promise((resolve) => {
+      const wait = API_MIN_INTERVAL_MS - (Date.now() - lastApiAt);
+      const go = () => { lastApiAt = Date.now(); resolve(); };
+      if (wait > 0) setTimeout(go, wait); else go();
+    });
+    const p = apiQueue.then(run, run);
+    apiQueue = p.catch(() => {});
+    return p;
+  }
 
   // 声明类文本文件：README / LICENSE / NOTICE / COPYING / DISCLAIMER / 声明 ...
   const DECLARATION_PREFIX = /^(?:readme|license|licence|licensing|copying|copyright|notice|disclaimer|legal|trademark|security|code[_-]?of[_-]?conduct|contributing|changelog|声明|说明|法律|商标|许可|免责|版权)/i;
@@ -57,6 +75,8 @@
     cfg.stubMaxFiles = Number(cfg.stubMaxFiles) >= 0 ? Number(cfg.stubMaxFiles) : DEFAULTS.stubMaxFiles;
     cfg.cacheTtlMs = Number(cfg.cacheTtlMs) > 0 ? Number(cfg.cacheTtlMs) : DEFAULTS.cacheTtlMs;
     cfg.token = typeof cfg.token === 'string' ? cfg.token.trim() : '';
+    cfg.scanDelayMs = Number(cfg.scanDelayMs) >= 0 ? Number(cfg.scanDelayMs) : DEFAULTS.scanDelayMs;
+    cfg.syncDelayMs = Number(cfg.syncDelayMs) >= 0 ? Number(cfg.syncDelayMs) : DEFAULTS.syncDelayMs;
     return cfg;
   }
 
@@ -115,6 +135,7 @@
     if (!token && apiRateExhausted()) {
       return { status: 0, data: null, remaining: '0', skipped: true, error: 'anonymous rate limit exhausted (cached)' };
     }
+    await apiThrottle();
     try {
       const res = await fetch(API + path, {
         headers: apiHeaders(token),
@@ -125,6 +146,10 @@
       try { data = await res.json(); } catch (_) { data = null; }
       const remaining = res.headers.get('x-ratelimit-remaining');
       const msg = (data && data.message) || '';
+      // 匿名限额快用尽时提前进入保守模式，剩余仓库改走页面 / Atom 回退而不是继续撞 403
+      if (!token && remaining !== null && remaining !== '' && Number(remaining) <= 2) {
+        markApiRateExhausted();
+      }
       if (!token && (res.status === 403 || res.status === 429) && /rate limit/i.test(msg)) {
         markApiRateExhausted();
       }

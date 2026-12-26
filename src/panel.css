@@ -1,0 +1,401 @@
+/* ForkSanctionGuard — 面板样式。
+ * 同一文件两处生效：
+ *   - content_scripts 注入页面：只匹配 #fsg-host 的宿主定位规则；
+ *   - Shadow DOM 内 <link>：匹配 .fsg-* 面板内部样式。
+ */
+
+#fsg-host {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 2147483000;
+  width: 380px;
+  max-width: calc(100vw - 24px);
+  text-align: left;
+  color-scheme: light;
+}
+
+#fsg-host[data-collapsed="true"] {
+  width: auto;
+}
+
+#fsg-panel {
+  box-sizing: border-box;
+  font: 13px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  color: #1f2328;
+  background: #ffffff;
+  border: 1px solid #d0d7de;
+  border-radius: 12px;
+  box-shadow: 0 12px 32px rgba(31, 35, 40, 0.18), 0 2px 6px rgba(31, 35, 40, 0.08);
+  overflow: hidden;
+}
+
+#fsg-panel * {
+  box-sizing: border-box;
+}
+
+.fsg-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 10px 9px 12px;
+  background: #24292f;
+  color: #ffffff;
+  cursor: default;
+  user-select: none;
+}
+
+.fsg-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  font-size: 13px;
+  letter-spacing: 0.2px;
+}
+
+.fsg-logo {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  background: linear-gradient(135deg, #2da44e 0%, #2da44e 45%, #cf222e 46%, #cf222e 100%);
+}
+
+.fsg-head-actions {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.fsg-icon-btn {
+  appearance: none;
+  border: 0;
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.fsg-icon-btn:hover {
+  background: rgba(255, 255, 255, 0.24);
+}
+
+.fsg-body {
+  padding: 12px;
+  max-height: 60vh;
+  overflow: auto;
+}
+
+.fsg-row {
+  display: flex;
+  gap: 8px;
+  font-size: 12px;
+  margin-bottom: 4px;
+}
+
+.fsg-k {
+  flex: 0 0 64px;
+  color: #57606a;
+}
+
+.fsg-v {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 500;
+}
+
+.fsg-v a {
+  color: #0969da;
+  text-decoration: none;
+}
+
+.fsg-v a:hover {
+  text-decoration: underline;
+}
+
+.fsg-status {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0 10px;
+}
+
+.fsg-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.fsg-badge--ok {
+  color: #1a7f37;
+  background: #dafbe1;
+  border: 1px solid #aceebb;
+}
+
+.fsg-badge--bad {
+  color: #cf222e;
+  background: #ffebe9;
+  border: 1px solid #ffcecb;
+}
+
+.fsg-badge--unknown {
+  color: #9a6700;
+  background: #fff8c5;
+  border: 1px solid #f0d98a;
+}
+
+.fsg-warn {
+  font-size: 11px;
+  color: #9a6700;
+}
+
+.fsg-checks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.fsg-check {
+  border: 1px solid #e1e4e8;
+  border-radius: 8px;
+  padding: 7px 8px;
+  background: #f6f8fa;
+}
+
+.fsg-check--hit {
+  border-color: #ffcecb;
+  background: #fff5f4;
+}
+
+.fsg-check--clear {
+  border-color: #d8f0dc;
+  background: #f3fbf5;
+}
+
+.fsg-check-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.fsg-dot {
+  flex: 0 0 8px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #d0d7de;
+}
+
+.fsg-check--hit .fsg-dot {
+  background: #cf222e;
+}
+
+.fsg-check--clear .fsg-dot {
+  background: #1a7f37;
+}
+
+.fsg-check--unknown .fsg-dot {
+  background: #bf8700;
+}
+
+.fsg-check-label {
+  flex: 1 1 auto;
+  font-weight: 600;
+  font-size: 12px;
+}
+
+.fsg-flag {
+  flex: 0 0 auto;
+  font-size: 11px;
+  color: #57606a;
+}
+
+.fsg-check--hit .fsg-flag {
+  color: #cf222e;
+  font-weight: 600;
+}
+
+.fsg-check--clear .fsg-flag {
+  color: #1a7f37;
+}
+
+.fsg-check-reason {
+  margin-top: 4px;
+  font-size: 12px;
+  color: #424a53;
+  overflow-wrap: anywhere;
+}
+
+.fsg-check-ev {
+  margin-top: 3px;
+  font-size: 11px;
+  color: #57606a;
+  overflow-wrap: anywhere;
+}
+
+.fsg-check-ev a {
+  color: #0969da;
+  text-decoration: none;
+}
+
+.fsg-check-ev a:hover {
+  text-decoration: underline;
+}
+
+.fsg-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.fsg-btn {
+  appearance: none;
+  border: 1px solid #d0d7de;
+  background: #f6f8fa;
+  color: #1f2328;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 5px 12px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.fsg-btn:hover {
+  background: #eef1f4;
+}
+
+.fsg-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.fsg-btn--primary {
+  background: #1f883d;
+  border-color: #1a7f37;
+  color: #ffffff;
+}
+
+.fsg-btn--primary:hover {
+  background: #1a7f37;
+}
+
+.fsg-keep {
+  flex: 1 1 auto;
+  padding: 6px 10px;
+  border-radius: 7px;
+  background: #ffebe9;
+  border: 1px solid #ffcecb;
+  color: #cf222e;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.fsg-keep--muted {
+  background: #fff8c5;
+  border-color: #f0d98a;
+  color: #9a6700;
+}
+
+.fsg-note {
+  margin-top: 8px;
+  font-size: 12px;
+  color: #57606a;
+  overflow-wrap: anywhere;
+}
+
+.fsg-foot {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed #e1e4e8;
+  font-size: 11px;
+  color: #8b949e;
+}
+
+.fsg-loading,
+.fsg-empty,
+.fsg-error {
+  font-size: 12px;
+  color: #57606a;
+  padding: 6px 0;
+  overflow-wrap: anywhere;
+}
+
+.fsg-error {
+  color: #cf222e;
+}
+
+.fsg-empty code {
+  background: #f6f8fa;
+  border: 1px solid #e1e4e8;
+  border-radius: 4px;
+  padding: 0 4px;
+  font-size: 11px;
+}
+
+.fsg-list-head {
+  font-size: 12px;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+
+.fsg-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.fsg-list-row {
+  border: 1px solid #e1e4e8;
+  border-radius: 8px;
+  padding: 6px 8px;
+  background: #f6f8fa;
+}
+
+.fsg-list-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.fsg-list-repo {
+  color: #0969da;
+  text-decoration: none;
+  font-weight: 600;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.fsg-list-up {
+  font-size: 11px;
+  color: #57606a;
+  margin-top: 2px;
+  overflow-wrap: anywhere;
+}
+
+.fsg-list-ev {
+  font-size: 11px;
+  color: #cf222e;
+  margin-top: 2px;
+  overflow-wrap: anywhere;
+}

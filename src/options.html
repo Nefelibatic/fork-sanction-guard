@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ForkSanctionGuard 设置</title>
+<style>
+  body { font: 14px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans SC", sans-serif; color: #1f2328; background: #f6f8fa; margin: 0; padding: 32px 16px; }
+  main { max-width: 640px; margin: 0 auto; background: #fff; border: 1px solid #d0d7de; border-radius: 12px; padding: 24px 28px; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  p.sub { color: #57606a; margin: 0 0 20px; font-size: 13px; }
+  label { display: block; font-weight: 600; margin: 16px 0 4px; }
+  .hint { color: #57606a; font-size: 12px; margin: 2px 0 6px; }
+  input[type="number"], input[type="password"], input[type="text"] { width: 100%; box-sizing: border-box; padding: 7px 10px; border: 1px solid #d0d7de; border-radius: 7px; font: inherit; }
+  .check { display: flex; align-items: center; gap: 8px; margin-top: 16px; font-weight: 600; }
+  .row { display: flex; gap: 16px; }
+  .row > div { flex: 1 1 0; }
+  .actions { margin-top: 24px; display: flex; align-items: center; gap: 12px; }
+  button { appearance: none; border: 1px solid #1a7f37; background: #1f883d; color: #fff; font: inherit; font-weight: 600; padding: 8px 18px; border-radius: 8px; cursor: pointer; }
+  button:hover { background: #1a7f37; }
+  #status { color: #1a7f37; font-size: 13px; }
+  code { background: #f6f8fa; border: 1px solid #e1e4e8; border-radius: 4px; padding: 1px 5px; font-size: 12px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>ForkSanctionGuard 设置</h1>
+  <p class="sub">判定上游是否“被制裁”，命中则保留旧版本 fork，否则一键同步。</p>
+
+  <label for="staleDays">停更阈值（天）</label>
+  <div class="hint">上游最后一次提交距今天数 ≥ 该值，即命中“上游长期无新提交”。默认 365。</div>
+  <input id="staleDays" type="number" min="1" max="3650" step="1" value="365">
+
+  <div class="row">
+    <div>
+      <label for="stubMaxFiles">清空判定：顶层文件数上限</label>
+      <div class="hint">顶层只有 ≤ 该数量、且全部是声明类文本文件（README / LICENSE / NOTICE / COPYING / DISCLAIMER 等）、无目录时命中。默认 3。</div>
+      <input id="stubMaxFiles" type="number" min="0" max="20" step="1" value="3">
+    </div>
+    <div>
+      <label for="cacheTtlMs">判定缓存（分钟）</label>
+      <div class="hint">同一仓库在缓存期内不重复请求 GitHub API。默认 10。</div>
+      <input id="cacheTtlMs" type="number" min="1" max="1440" step="1" value="10">
+    </div>
+  </div>
+
+  <label for="token">GitHub Personal Access Token（可选）</label>
+  <div class="hint">用于提高 API 限额、读取私有仓库上游、以及在找不到原生 Sync fork 按钮时调用 <code>POST /repos/{owner}/{repo}/merge-upstream</code>。只需 <code>repo</code> 权限（公开仓库只读可给 <code>public_repo</code>）。留空则使用匿名 API（60 次/小时）。</div>
+  <input id="token" type="password" autocomplete="off" spellcheck="false" placeholder="ghp_… 或 github_pat_…">
+
+  <div class="check">
+    <input id="scanListPage" type="checkbox">
+    <span>在仓库列表页（<code>?tab=repositories</code>）自动扫描已 fork 的仓库</span>
+  </div>
+
+  <div class="actions">
+    <button id="save" type="button">保存</button>
+    <span id="status"></span>
+  </div>
+</main>
+<script src="options.js"></script>
+</body>
+</html>

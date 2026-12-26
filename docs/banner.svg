@@ -1,0 +1,101 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 360" width="1280" height="360" role="img" aria-label="ForkSanctionGuard">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0b1017"/>
+      <stop offset="0.55" stop-color="#111823"/>
+      <stop offset="1" stop-color="#0d141d"/>
+    </linearGradient>
+    <radialGradient id="glowGreen" cx="0.16" cy="0.42" r="0.42">
+      <stop offset="0" stop-color="#2da44e" stop-opacity="0.34"/>
+      <stop offset="1" stop-color="#2da44e" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowRed" cx="0.94" cy="0.78" r="0.45">
+      <stop offset="0" stop-color="#cf222e" stop-opacity="0.28"/>
+      <stop offset="1" stop-color="#cf222e" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="dots" width="28" height="28" patternUnits="userSpaceOnUse">
+      <circle cx="1" cy="1" r="1" fill="#8b949e" fill-opacity="0.14"/>
+    </pattern>
+    <linearGradient id="shield" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2da44e"/>
+      <stop offset="0.5" stop-color="#2da44e"/>
+      <stop offset="0.5" stop-color="#cf222e"/>
+      <stop offset="1" stop-color="#cf222e"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1280" height="360" fill="url(#bg)"/>
+  <rect width="1280" height="360" fill="url(#dots)"/>
+  <rect width="1280" height="360" fill="url(#glowGreen)"/>
+  <rect width="1280" height="360" fill="url(#glowRed)"/>
+
+  <!-- 盾牌 -->
+  <g transform="translate(94,54)">
+    <path d="M96 4 L184 34 L184 128 L96 208 L8 128 L8 34 Z" fill="#ffffff" fill-opacity="0.04"/>
+    <path d="M96 4 L8 34 L8 128 L96 208 Z" fill="#2da44e"/>
+    <path d="M96 4 L184 34 L184 128 L96 208 Z" fill="#cf222e"/>
+    <path d="M96 4 L184 34 L184 128 L96 208 L8 128 L8 34 Z" fill="none" stroke="#f0f6fc" stroke-opacity="0.55" stroke-width="3"/>
+    <!-- fork 节点 -->
+    <g stroke="#f0f6fc" stroke-width="7" stroke-linecap="round" fill="none">
+      <path d="M96 150 L96 112"/>
+      <path d="M96 112 L60 112"/>
+      <path d="M60 112 L60 78"/>
+      <path d="M96 112 L132 112"/>
+    </g>
+    <g fill="#f0f6fc">
+      <circle cx="96" cy="152" r="13"/>
+      <circle cx="96" cy="112" r="11"/>
+      <circle cx="60" cy="76" r="11"/>
+      <circle cx="132" cy="112" r="11"/>
+    </g>
+  </g>
+
+  <!-- 标题 -->
+  <g font-family="'Segoe UI', 'Helvetica Neue', Arial, sans-serif">
+    <text x="330" y="118" fill="#f0f6fc" font-size="62" font-weight="700" letter-spacing="-0.5">ForkSanctionGuard</text>
+    <text x="332" y="164" fill="#9aa4b2" font-size="26" font-weight="400">上游制裁检测 · 正常则一键同步 · 被制裁则保留旧版本 fork</text>
+  </g>
+
+  <!-- 判定标签 -->
+  <g font-family="'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="21" font-weight="600">
+    <g transform="translate(332,208)">
+      <rect width="176" height="46" rx="23" fill="#1c2532" stroke="#303a49"/>
+      <text x="88" y="30" fill="#c9d1d9" text-anchor="middle">长期停更</text>
+    </g>
+    <g transform="translate(524,208)">
+      <rect width="212" height="46" rx="23" fill="#1c2532" stroke="#303a49"/>
+      <text x="106" y="30" fill="#c9d1d9" text-anchor="middle">文件被清空</text>
+    </g>
+    <g transform="translate(752,208)">
+      <rect width="176" height="46" rx="23" fill="#1c2532" stroke="#303a49"/>
+      <text x="88" y="30" fill="#c9d1d9" text-anchor="middle">404 / 451</text>
+    </g>
+  </g>
+
+  <!-- 结果 -->
+  <g font-family="'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="22" font-weight="700">
+    <g transform="translate(332,278)">
+      <rect width="230" height="48" rx="10" fill="#12261a" stroke="#2da44e"/>
+      <circle cx="30" cy="24" r="6" fill="#2da44e"/>
+      <text x="48" y="31" fill="#7ee787">正常 → 一键同步</text>
+    </g>
+    <g transform="translate(578,278)">
+      <rect width="266" height="48" rx="10" fill="#2a1416" stroke="#cf222e"/>
+      <circle cx="30" cy="24" r="6" fill="#cf222e"/>
+      <text x="48" y="31" fill="#ff7b72">被制裁 → 保留旧版本</text>
+    </g>
+  </g>
+
+  <!-- 右侧装饰线 -->
+  <g stroke="#30363d" stroke-width="1" opacity="0.9">
+    <line x1="1046" y1="0" x2="1046" y2="360"/>
+    <line x1="1180" y1="0" x2="1180" y2="360"/>
+  </g>
+  <g fill="#8b949e" font-family="'Segoe UI', monospace" font-size="15" opacity="0.72">
+    <text x="1066" y="86">manifest</text>
+    <text x="1066" y="112">content</text>
+    <text x="1066" y="138">judge</text>
+    <text x="1066" y="164">panel</text>
+    <text x="1200" y="86" fill="#2da44e">v3</text>
+  </g>
+</svg>

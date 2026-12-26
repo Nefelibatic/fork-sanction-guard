@@ -620,9 +620,10 @@
     report.checks = [stale, stub, unreachable];
     const hits = report.checks.filter((c) => c.state === 'hit');
     report.hitIds = hits.map((h) => h.id);
+    // 三项任一命中 → 被制裁；只有三项都明确未命中才放行同步；有未知项 → 无法判定（不提供同步）
     report.status = hits.length
       ? 'sanctioned'
-      : (report.checks.every((c) => c.state === 'unknown') ? 'unknown' : 'normal');
+      : (report.checks.every((c) => c.state === 'clear') ? 'normal' : 'unknown');
 
     writeCache(full, cfg, report);
     return report;

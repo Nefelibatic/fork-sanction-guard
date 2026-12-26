@@ -156,4 +156,22 @@ function routesFor(name, { pageStatus = 200, pageText = '', repoStatus = 200, co
   console.log('ok isDeclarationName');
 }
 
+// 7) 只有可达性有数据、其余两项未知 → 无法判定（不能当作正常放行同步）
+{
+  const base = `${API}/repos/up/mixed`;
+  const routes = {
+    [`${GH}up/mixed`]: { status: 200, text: '<html><body>no payload here</body></html>' },
+    [`${base}`]: { status: 200, json: { default_branch: 'main', size: 1000, pushed_at: iso(1) } },
+    [`${base}/commits`]: { status: 500, json: { message: 'boom' } },
+    [`${base}/contents`]: { status: 500, json: { message: 'boom' } },
+    [`${GH}up/mixed/commits/`]: { status: 500, text: '' },
+  };
+  const r = await run('mixed', routes);
+  assert.equal(r.checks[2].state, 'clear');
+  assert.equal(r.checks[1].state, 'unknown');
+  assert.equal(r.status, 'unknown');
+  assert.equal(JSON.stringify(r.hitIds), JSON.stringify([]));
+  console.log('ok mixed:', r.status, r.checks.map((c) => `${c.id}=${c.state}`).join(' '));
+}
+
 console.log('ALL SELFTESTS PASSED');

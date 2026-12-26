@@ -399,3 +399,62 @@
   margin-top: 2px;
   overflow-wrap: anywhere;
 }
+
+.fsg-list-ev-links {
+  margin-top: 2px;
+  color: #57606a;
+}
+
+.fsg-list-ev-links a {
+  color: #0969da;
+  text-decoration: none;
+}
+
+.fsg-list-ev-links a:hover {
+  text-decoration: underline;
+}
+
+.fsg-list-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.fsg-list-meta {
+  font-weight: 400;
+  color: #57606a;
+}
+
+.fsg-list-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.fsg-btn--sm {
+  padding: 3px 10px;
+  font-size: 11px;
+}
+
+.fsg-keep--inline {
+  flex: 0 1 auto;
+  padding: 3px 9px;
+  font-size: 11px;
+  text-align: left;
+}
+
+.fsg-note--row {
+  margin-top: 4px;
+  font-size: 11px;
+}
+
+.fsg-list-up a {
+  color: #0969da;
+  text-decoration: none;
+}
+
+.fsg-list-up a:hover {
+  text-decoration: underline;
+}

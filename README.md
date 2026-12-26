@@ -118,18 +118,29 @@ flowchart TD
 
 ### 2. 账号页面的 fork 列表
 
-打开 `https://github.com/<你的用户名>?tab=repositories`（翻到含 fork 的那一页），面板自动抓取页面里所有带 `Forked from` 标记的仓库，逐个判定（并发 2、带缓存），逐行显示 `被制裁 / 正常 / 无法判定` 与命中原因。
+打开 `https://github.com/<你的用户名>?tab=repositories`，面板自动抓取**该账号的全部 fork**（`GET /users/{user}/repos?per_page=100` 逐页翻完；API 限流时退回解析仓库列表页分页），逐个判定（并发 3、带缓存），逐行显示状态、命中原因与证据链接：
 
-> 只扫描当前页已渲染的仓库；列表有分页，翻页后再点 ↻ 扫描当前页。
+| 行状态 | 行内显示 | 行内按钮 |
+|---|---|---|
+| 🟢 正常 · 可同步 | 三项检查均未命中 | **一键同步**（该行 fork 直接同步） |
+| 🔴 被制裁 · 保留旧版本 | 命中的检查项 + 证据链接 | `已禁用同步 · 保留旧版本`（无按钮） |
+| 🟡 无法判定 | 缺数据的检查项 + 证据链接 | `数据不足，不提供同步`（无按钮） |
+
+- 行内「一键同步」：若当前在仓库页，走页面 CSRF 的 `POST /{owner}/{repo}/merge-upstream`；否则用设置页 PAT 走 REST `merge-upstream`；两条都不可用（列表页无 CSRF 且未配 PAT）时自动打开该仓库标签页，在页面内触发原生 **Sync fork** 完成同步。
+- 私有 fork / 私有上游需要 PAT 才能在列表里读到。
 
 ## 同步怎么触发
 
-只在 `status === normal` 时允许；`被制裁` 与 `无法判定` 都不会发出任何同步请求。
+只在 `status === normal` 时允许；`被制裁` 与 `无法判定` 都不会发出任何同步请求（按钮被禁用/不渲染，代码路径也先校验状态）。
 
-1. **GitHub 原生 Sync fork**（首选）：在页面里查找文本 / `aria-label` / `data-testid` 匹配 `sync fork` 的可见按钮并点击；随后在 `dialog[open]` / `[role="dialog"]` / `details[open]` 里找 `update branch` 或 `discard N commit(s)` 按钮并确认。走 GitHub 自己的会话与逻辑。
-2. **REST 兜底**：原生按钮不存在时，用设置页里的 Personal Access Token 由 service worker 调 `POST https://api.github.com/repos/{owner}/{repo}/merge-upstream`，body `{"branch": default_branch}`。
+按顺序尝试，前一条成功即停：
+
+1. **GitHub 原生 Sync fork**（仓库页首选）：在页面里查找文本 / `aria-label` / `data-testid` 匹配 `sync fork` 的可见按钮并点击；随后在 `dialog[open]` / `[role="dialog"]` / `details[open]` 里找 `update branch` 或 `discard N commit(s)` 按钮并确认。走 GitHub 自己的会话与逻辑。
+2. **网页同步接口**：用仓库页内嵌 `payload.csrf_tokens["/{owner}/{repo}/branches"].post` 作 CSRF，由 service worker 以当前登录会话 `POST https://github.com/{owner}/{repo}/merge-upstream`（body `{"branch": <默认分支>}`）。这是 GitHub 网页 Sync fork 按钮背后的同源接口。
+3. **REST 兜底**：设置页配了 PAT 时，由 service worker 调 `POST https://api.github.com/repos/{owner}/{repo}/merge-upstream`，body `{"branch": default_branch}`。
    - `409` → 冲突，需要在 GitHub 上手动解决；
-   - 未配 PAT → 面板提示 `未找到原生 Sync fork 按钮；设置页未配置 PAT，无法通过 API 同步`。
+   - `404` → 上游不可访问；
+4. **开标签页兜底**（列表页行内同步）：无 CSRF、无 PAT 时，打开 `https://github.com/{owner}/{repo}?fsg_auto_sync=1`，页面加载后面板自动点击原生 Sync fork 并确认。
 
 ## 设置页
 
@@ -149,10 +160,10 @@ flowchart TD
 github-fork-sanction-guard/
 ├─ manifest.json            MV3 清单（storage 权限 + github.com / api.github.com 主机权限）
 ├─ src/
-│  ├─ judge.js              判定核心：readConfig / detectContext / judgeUpstream / 列表页抓取
-│  ├─ content.js            面板 UI + 判定编排 + 同步触发（Shadow DOM 隔离样式）
+│  ├─ judge.js              判定核心：readConfig / parseEmbeddedPayload / judgeUpstream / 列表页全量抓取 / commits Atom 解析
+│  ├─ content.js            面板 UI + 判定编排 + 同步触发（原生按钮 → 网页 merge-upstream → PAT REST → 开标签页）
 │  ├─ panel.css             面板样式（宿主定位 + .fsg-* 组件）
-│  ├─ background.js         service worker：设置页入口、PAT 走 merge-upstream
+│  ├─ background.js         service worker：设置页入口、网页 merge-upstream（带 CSRF）、PAT REST 同步、开标签页
 │  ├─ options.html          设置页
 │  └─ options.js
 ├─ icons/                   icon16 / 32 / 48 / 128.png
@@ -179,7 +190,8 @@ node --check src/judge.js src/content.js src/background.js src/options.js
 - 判定 1 的时间取自页面时，用的是页面里最大的 `datetime`（通常就是最新提交时间），属于页面推断；API 可用时以 API 为准。
 - 匿名 API 限额 60 次/小时；批量扫描大量 fork 时可能触发 403 限流，此时面板会提示「API 限流，部分数据来自页面」，配置 PAT 可避免。
 - 私有上游在无 PAT 时对匿名请求表现为 404，按规则会命中判定 3；配置有权限的 PAT 后重判即可得到真实状态。
-- 同步依赖 GitHub 页面 DOM（原生按钮）或 PAT（REST）；GitHub 改版导致按钮文本变化时，原生按钮路径可能失效，此时配置 PAT 使用 REST 兜底。
+- 同步依赖 GitHub 页面 DOM（原生按钮）、页面 CSRF（网页接口）或 PAT（REST）；GitHub 改版导致按钮文本或 CSRF 位置变化时，原生按钮与网页接口路径可能失效，此时配置 PAT 使用 REST 兜底，或让列表页行内同步自动开标签页走原生按钮。
+- 判定 1 在页面无时间元素时改用 `/{owner}/{repo}/commits/{branch}.atom` 取最新提交时间（API 限流时的主要回退）。
 
 ## License
 

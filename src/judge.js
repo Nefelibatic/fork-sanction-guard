@@ -85,6 +85,23 @@
 
   /* ---------- 网络 ---------- */
 
+  const RATE_KEY = CACHE_PREFIX + 'ratelimit-until';
+
+  function apiRateExhausted() {
+    try {
+      const until = Number(sessionStorage.getItem(RATE_KEY) || 0);
+      return until > Date.now();
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function markApiRateExhausted() {
+    try {
+      sessionStorage.setItem(RATE_KEY, String(Date.now() + 15 * 60 * 1000));
+    } catch (_) { /* ignore */ }
+  }
+
   function apiHeaders(token) {
     const h = {
       Accept: 'application/vnd.github+json',
@@ -95,6 +112,9 @@
   }
 
   async function apiGet(path, token) {
+    if (!token && apiRateExhausted()) {
+      return { status: 0, data: null, remaining: '0', skipped: true, error: 'anonymous rate limit exhausted (cached)' };
+    }
     try {
       const res = await fetch(API + path, {
         headers: apiHeaders(token),
@@ -103,10 +123,15 @@
       });
       let data = null;
       try { data = await res.json(); } catch (_) { data = null; }
+      const remaining = res.headers.get('x-ratelimit-remaining');
+      const msg = (data && data.message) || '';
+      if (!token && (res.status === 403 || res.status === 429) && /rate limit/i.test(msg)) {
+        markApiRateExhausted();
+      }
       return {
         status: res.status,
         data,
-        remaining: res.headers.get('x-ratelimit-remaining'),
+        remaining,
       };
     } catch (err) {
       return { status: 0, data: null, error: String(err) };
@@ -139,10 +164,36 @@
     for (const s of scripts) {
       const raw = s.textContent || '';
       if (raw.length < 50 || raw.indexOf('"payload"') === -1) continue;
-      try {
-        const json = JSON.parse(raw);
-        if (json && json.payload && json.payload.repo) return json.payload;
-      } catch (_) { /* 继续找下一个 */ }
+      let json = null;
+      try { json = JSON.parse(raw); } catch (_) { continue; }
+      const p = json && json.payload;
+      if (!p) continue;
+      // 2024+ React 仓库页：payload.codeViewRepoRoute / payload.codeViewLayoutRoute
+      if (p.codeViewRepoRoute && p.codeViewLayoutRoute) {
+        const layout = p.codeViewLayoutRoute;
+        const route = p.codeViewRepoRoute;
+        const repo = layout.repo || null;
+        const parentRepo = (p.sidebarAbout && p.sidebarAbout.repo && p.sidebarAbout.repo.parentRepo) || null;
+        return {
+          repo: repo ? {
+            name: repo.name,
+            owner: repo.ownerLogin,
+            ownerLogin: repo.ownerLogin,
+            defaultBranch: repo.defaultBranch,
+            isFork: !!repo.isFork,
+            isEmpty: !!repo.isEmpty,
+            isArchived: !!repo.isArchived,
+            private: !!repo.private,
+            parentRepo,
+          } : null,
+          tree: route.tree || null,
+          refInfo: route.refInfo || layout.refInfo || null,
+          csrf: p.csrf_tokens || null,
+          currentUser: layout.currentUser || null,
+        };
+      }
+      // 旧版仓库页：payload.repo / payload.tree
+      if (p.repo) return p;
     }
     return null;
   }
@@ -150,13 +201,16 @@
   function treeFromPayload(payload) {
     const tree = payload && payload.tree;
     if (!tree || !Array.isArray(tree.items)) return null;
+    const items = tree.items.map((i) => ({
+      name: i.name,
+      path: i.path || i.name,
+      type: (i.contentType === 'directory' || i.type === 'tree') ? 'dir' : 'file',
+    }));
+    const total = typeof tree.totalCount === 'number' ? tree.totalCount : items.length;
     return {
-      showMore: !!tree.showMore,
-      items: tree.items.map((i) => ({
-        name: i.name,
-        path: i.path || i.name,
-        type: (i.contentType === 'directory' || i.type === 'tree') ? 'dir' : 'file',
-      })),
+      showMore: !!tree.showMore || total > items.length,
+      totalCount: total,
+      items,
     };
   }
 
@@ -168,6 +222,47 @@
       if (Number.isFinite(t) && t > max) max = t;
     }
     return max ? new Date(max) : null;
+  }
+
+  /* ---------- commits Atom 源：HTML 页面不渲染时间时的可靠回退 ---------- */
+
+  function parseAtom(text) {
+    const entries = String(text || '').match(/<entry\b[\s\S]*?<\/entry>/g) || [];
+    let last = 0;
+    let sha = null;
+    let title = '';
+    for (const e of entries) {
+      const um = e.match(/<updated>\s*([^<]+?)\s*<\/updated>/);
+      if (um) {
+        const t = Date.parse(um[1]);
+        if (Number.isFinite(t) && t > last) last = t;
+      }
+    }
+    if (entries.length) {
+      const first = entries[0];
+      const idm = first.match(/Grit::Commit\/([0-9a-f]{7,40})/i) || first.match(/\/commit\/([0-9a-f]{7,40})/i);
+      if (idm) sha = idm[1];
+      const tm = first.match(/<title>\s*([\s\S]*?)\s*<\/title>/);
+      if (tm) title = tm[1].replace(/\s+/g, ' ').trim();
+    }
+    return { lastCommitAt: last ? new Date(last) : null, latestSha: sha, latestTitle: title, entryCount: entries.length };
+  }
+
+  async function fetchCommitsAtom(full, branch) {
+    const url = `${GH}/${full}/commits/${encodeURIComponent(branch || 'HEAD')}.atom`;
+    try {
+      const res = await fetch(url, {
+        credentials: 'include',
+        cache: 'no-store',
+        headers: { Accept: 'application/atom+xml,application/xml,text/xml' },
+      });
+      if (res.status !== 200) return { status: res.status, url, lastCommitAt: null, latestSha: null, latestTitle: '', entryCount: 0 };
+      const text = await res.text();
+      const parsed = parseAtom(text);
+      return Object.assign({ status: 200, url }, parsed);
+    } catch (err) {
+      return { status: 0, url, lastCommitAt: null, latestSha: null, latestTitle: '', entryCount: 0, error: String(err) };
+    }
   }
 
   function isDeclarationName(name) {
@@ -224,7 +319,24 @@
       ctx.note = 'GitHub API 限流，改用页面信息判断';
     }
 
-    // 2) 页面 meta：octolytics-dimension-repository_network_root_nwo
+    // 2) 页面内嵌 JSON（React 仓库页）：sidebarAbout.repo.parentRepo 最准
+    try {
+      const embedded = parseEmbeddedPayload(document);
+      const pr = embedded && embedded.repo && embedded.repo.parentRepo;
+      if (embedded && embedded.repo && embedded.repo.isFork && pr && pr.ownerLogin && pr.name) {
+        ctx.isFork = true;
+        ctx.upstream = { owner: pr.ownerLogin, repo: pr.name, full: `${pr.ownerLogin}/${pr.name}` };
+        ctx.via = 'embedded';
+        return ctx;
+      }
+      if (embedded && embedded.repo && embedded.repo.isFork === false) {
+        ctx.isFork = false;
+        ctx.via = 'embedded';
+        return ctx;
+      }
+    } catch (_) { /* 继续回退 */ }
+
+    // 3) 页面 meta：octolytics-dimension-repository_network_root_nwo
     const forkMeta = document.querySelector('meta[name="octolytics-dimension-repository_is_fork"]');
     const rootMeta = document.querySelector('meta[name="octolytics-dimension-repository_network_root_nwo"]');
     const isForkMeta = !!(forkMeta && forkMeta.content === 'true');
@@ -237,7 +349,7 @@
       return ctx;
     }
 
-    // 3) 页面 DOM："forked from owner/repo"
+    // 4) 页面 DOM："forked from owner/repo"（含 data-testid="fork-parent"）
     const domUp = upstreamFromDom(current);
     if (domUp) {
       ctx.isFork = true;
@@ -305,7 +417,7 @@
       const branch = encodeURIComponent(repoApi.default_branch || '');
       const [c, t] = await Promise.all([
         apiGet(`/repos/${full}/commits?per_page=1&sha=${branch}`, cfg.token),
-        apiGet(`/repos/${full}/contents/?ref=${branch}`, cfg.token),
+        apiGet(`/repos/${full}/contents?ref=${branch}`, cfg.token),
       ]);
       if (c.status === 200 && Array.isArray(c.data)) commitsApi = c.data;
       if (t.status === 200 && Array.isArray(t.data)) contentsApi = t.data;
@@ -316,6 +428,13 @@
     } else if (apiStatus === 403 || apiStatus === 429) {
       if (/rate limit/i.test(apiMsg)) report.rateLimited = true;
     }
+
+    // commits Atom 源：页面不渲染时间元素时（2024+ React 仓库页）唯一可靠的回退
+    const pageBranch = (payload && payload.refInfo && payload.refInfo.name) ||
+      (repoApi && repoApi.default_branch) || 'HEAD';
+    const needAtom = !(commitsApi && commitsApi[0]) && (page.status === 200 || apiStatus === 200);
+    const atom = needAtom ? await fetchCommitsAtom(full, pageBranch) : null;
+    if (atom && atom.status === 200) report.sources.push('atom');
 
     /* ---------- 判定 3：上游返回 404 / 451 ---------- */
     const unreachable = {
@@ -370,13 +489,20 @@
 
     let lastCommit = null;
     let lastSource = '';
+    let latestSha = null;
     if (commitsApi && commitsApi[0]) {
       const c = commitsApi[0].commit || {};
       const iso = (c.committer && c.committer.date) || (c.author && c.author.date);
       if (iso) {
         lastCommit = new Date(iso);
         lastSource = 'api';
+        latestSha = commitsApi[0].sha || null;
       }
+    }
+    if (!lastCommit && atom && atom.lastCommitAt) {
+      lastCommit = atom.lastCommitAt;
+      lastSource = 'atom';
+      latestSha = atom.latestSha || null;
     }
     if (!lastCommit && doc) {
       const t = latestCommitFromDoc(doc);
@@ -392,7 +518,7 @@
 
     if (lastCommit && Number.isFinite(lastCommit.getTime())) {
       const ageDays = Math.floor((Date.now() - lastCommit.getTime()) / DAY);
-      const sha = commitsApi && commitsApi[0] ? commitsApi[0].sha : null;
+      const sha = latestSha;
       stale.ageDays = ageDays;
       stale.lastCommitAt = lastCommit.toISOString();
       stale.lastCommitSha = sha;
@@ -403,13 +529,16 @@
         stale.state = 'clear';
         stale.reason = `上游最后提交于 ${fmtDate(lastCommit)}，距今 ${ageDays} 天（阈值 ${cfg.staleDays} 天）`;
       }
+      if (lastSource === 'atom') stale.reason += '（时间取自 commits Atom 源）';
       if (lastSource === 'html') stale.reason += '（时间取自页面时间元素）';
       if (lastSource === 'pushed_at') stale.reason += '（时间取自仓库 pushed_at）';
       stale.evidence = [
         sha
           ? { label: `提交 ${sha.slice(0, 7)}`, url: `${GH}/${full}/commit/${sha}` }
           : { label: '提交历史', url: `${GH}/${full}/commits` },
-        { label: '提交历史', url: `${GH}/${full}/commits` },
+        lastSource === 'atom'
+          ? { label: 'commits Atom 源', url: atom.url }
+          : { label: '提交历史', url: `${GH}/${full}/commits` },
       ];
     } else {
       stale.reason = '无法取得上游最后提交时间（API 限流或页面结构变化）';
@@ -501,6 +630,125 @@
 
   /* ---------- 仓库列表页：读取已 fork 的仓库 ---------- */
 
+  function parseRepoListHtml(html) {
+    const doc = new DOMParser().parseFromString(String(html || ''), 'text/html');
+    const out = [];
+    const seen = new Set();
+    const items = doc.querySelectorAll('li[itemprop="owns"], li.fork, li.source');
+    for (const li of items) {
+      const a = li.querySelector('a[itemprop="name codeRepository"]') ||
+        li.querySelector('a[href]');
+      if (!a) continue;
+      const href = a.getAttribute('href') || '';
+      const m = href.match(/^\/([^/]+)\/([^/?#]+)\/?$/);
+      if (!m) continue;
+      const full = `${m[1]}/${m[2]}`;
+      if (seen.has(full)) continue;
+      const isFork = li.classList.contains('fork') ||
+        /(^|\s)fork(\s|$)/i.test(li.getAttribute('class') || '') ||
+        !!li.querySelector('span[title*="forked" i]') ||
+        /forked\s+from/i.test(li.textContent || '');
+      if (!isFork) continue;
+      // 上游链接：优先 a[href] 且文本形如 owner/repo，且在 "Forked from" 之后
+      let up = null;
+      const text = (li.textContent || '').replace(/\s+/g, ' ');
+      const fm = text.match(/forked\s+from\s+([A-Za-z0-9_.-]+)\s*\/\s*([A-Za-z0-9_.-]+)/i);
+      if (fm) {
+        up = { owner: fm[1], repo: fm[2], full: `${fm[1]}/${fm[2]}` };
+      } else {
+        for (const x of li.querySelectorAll('a[href]')) {
+          const xh = x.getAttribute('href') || '';
+          const xm = xh.match(/^\/([^/]+)\/([^/?#]+)\/?$/);
+          if (!xm) continue;
+          const xf = `${xm[1]}/${xm[2]}`;
+          if (xf.toLowerCase() === full.toLowerCase()) continue;
+          up = { owner: xm[1], repo: xm[2], full: xf };
+          break;
+        }
+      }
+      if (!up) continue;
+      seen.add(full);
+      out.push({ owner: m[1], repo: m[2], full, upstream: up });
+    }
+    return out;
+  }
+
+  function parseRepoListHtmlPaging(html) {
+    const doc = new DOMParser().parseFromString(String(html || ''), 'text/html');
+    const next = doc.querySelector('a.next_page[rel="next"], a[rel="next"].next_page, a.next_page');
+    let nextUrl = null;
+    if (next) {
+      const href = next.getAttribute('href') || '';
+      if (href) nextUrl = href.startsWith('http') ? href : `${GH}${href}`;
+    }
+    return { nextUrl };
+  }
+
+  async function fetchUserReposPages(user, maxPages) {
+    const out = [];
+    const seen = new Set();
+    const limit = Math.max(1, Math.min(50, maxPages || 20));
+    let page = 1;
+    let nextUrl = null;
+    while (page <= limit) {
+      const url = nextUrl || `${GH}/${encodeURIComponent(user)}?tab=repositories&page=${page}`;
+      let html = '';
+      let status = 0;
+      try {
+        const res = await fetch(url, {
+          credentials: 'include',
+          cache: 'no-store',
+          headers: { Accept: 'text/html,application/xhtml+xml' },
+        });
+        status = res.status;
+        if (status === 200) html = await res.text();
+      } catch (_) { status = 0; }
+      if (status !== 200 || !html) break;
+      const rows = parseRepoListHtml(html);
+      for (const r of rows) {
+        if (seen.has(r.full.toLowerCase())) continue;
+        seen.add(r.full.toLowerCase());
+        out.push(r);
+      }
+      const paging = parseRepoListHtmlPaging(html);
+      if (!paging.nextUrl) break;
+      nextUrl = paging.nextUrl;
+      page++;
+    }
+    return out;
+  }
+
+  async function listForkRepos(user, cfg) {
+    // 1) 带 PAT 时用 REST API 一次拿全（分页 100/页，filter=owner 只要自己的）
+    if (cfg && cfg.token) {
+      const all = [];
+      const seen = new Set();
+      for (let page = 1; page <= 20; page++) {
+        const r = await apiGet(`/user/repos?per_page=100&page=${page}&affiliation=owner&visibility=all`, cfg.token);
+        if (r.status !== 200 || !Array.isArray(r.data)) break;
+        for (const repo of r.data) {
+          if (!repo || !repo.fork || !repo.parent || !repo.parent.full_name) continue;
+          const full = repo.full_name;
+          if (seen.has(full.toLowerCase())) continue;
+          seen.add(full.toLowerCase());
+          const [uo, ur] = repo.parent.full_name.split('/');
+          all.push({
+            owner: repo.owner.login,
+            repo: repo.name,
+            full,
+            upstream: { owner: uo, repo: ur, full: `${uo}/${ur}` },
+          });
+        }
+        if (r.data.length < 100) break;
+      }
+      if (all.length) return { repos: all, source: 'api' };
+    }
+
+    // 2) 匿名/无 token：抓账号仓库列表页全部分页（?tab=repositories&page=N）
+    const repos = await fetchUserReposPages(user, 20);
+    return { repos, source: 'html' };
+  }
+
   function collectForkReposFromListPage() {
     const out = [];
     const seen = new Set();
@@ -535,6 +783,11 @@
     detectContext,
     judgeUpstream,
     collectForkReposFromListPage,
+    parseRepoListHtml,
+    parseRepoListHtmlPaging,
+    fetchUserReposPages,
+    listForkRepos,
+    parseAtom,
     upstreamFromDom,
     isDeclarationName,
     fmtDate,

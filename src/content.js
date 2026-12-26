@@ -31,6 +31,8 @@
       listDone: 0,
       listTotal: 0,
       listNote: '',
+      listSource: '',
+      autoSync: false,
     };
   }
 
@@ -70,6 +72,22 @@
       return { kind: 'repo', key: `repo:${segs[0].toLowerCase()}/${segs[1].toLowerCase()}`, owner: segs[0], repo: segs[1] };
     }
     return null;
+  }
+
+  function readAutoSyncFlag() {
+    try {
+      const q = new URLSearchParams(location.search);
+      if (q.get('fsg_auto_sync') !== '1') return false;
+      const k = 'fsg:autosync:' + location.pathname.toLowerCase();
+      if (sessionStorage.getItem(k) === '1') return false;
+      sessionStorage.setItem(k, '1');
+      q.delete('fsg_auto_sync');
+      const rest = q.toString();
+      history.replaceState(history.state, '', location.pathname + (rest ? '?' + rest : '') + location.hash);
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   /* ---------- Shadow DOM 宿主 ---------- */
@@ -169,43 +187,64 @@
   }
 
   function listBody() {
-    if (state.listRunning) {
-      return `<div class="fsg-loading">正在扫描 ${state.listTotal} 个 fork（${state.listDone}/${state.listTotal}）…</div>` + listRows();
+    const head = `<div class="fsg-list-head">
+      <span>已识别 <b>${state.list.length}</b> 个 fork</span>
+      <span class="fsg-list-meta">${state.listRunning
+        ? `判定中 ${state.listDone}/${state.listTotal}`
+        : `正常 ${state.list.filter((x) => x.phase === 'done' && x.report && x.report.status === 'normal').length} · 被制裁 ${state.list.filter((x) => x.phase === 'done' && x.report && x.report.status === 'sanctioned').length}`}</span>
+    </div>`;
+    if (state.listRunning && !state.list.length) {
+      return `<div class="fsg-loading">正在读取全部 fork 列表…</div>`;
     }
     if (!state.list.length) {
-      return `<div class="fsg-empty">当前页未识别到 fork 仓库。<br>请打开你的仓库列表页：<code>github.com/&lt;你&gt;?tab=repositories</code>，翻到 fork 所在页再点 ↻。</div>`;
+      return `<div class="fsg-empty">未读取到 fork 仓库。<br>请确认当前登录账号即仓库所有者，或打开你的仓库列表页：<code>github.com/&lt;你&gt;?tab=repositories</code> 再点 ↻。</div>`;
     }
-    return `<div class="fsg-list-head">已识别 ${state.list.length} 个 fork</div>` + listRows();
+    return head + listRows() + (state.listNote ? `<div class="fsg-note">${esc(state.listNote)}</div>` : '');
+  }
+
+  function listEvidence(item) {
+    const r = item.report;
+    if (!r || !r.checks) return '';
+    const want = r.status === 'sanctioned' ? r.hitIds : (r.status === 'normal' ? [] : r.checks.filter((c) => c.state === 'unknown').map((c) => c.id));
+    return want.map((id) => {
+      const c = r.checks.find((x) => x.id === id);
+      if (!c) return '';
+      const links = (c.evidence || []).slice(0, 3)
+        .map((e) => `<a href="${esc(e.url)}" target="_blank" rel="noopener">${esc(e.label)}</a>`)
+        .join(' · ');
+      return `<div class="fsg-list-ev"><b>${esc(c.label)}</b>：${esc(c.reason)}${links ? `<div class="fsg-list-ev-links">${links}</div>` : ''}</div>`;
+    }).join('');
   }
 
   function listRows() {
     const rows = state.list.map((item, idx) => {
       let badge;
-      let ev = '';
+      let actions = '';
       if (item.phase === 'pending') badge = `<span class="fsg-badge fsg-badge--unknown">排队</span>`;
       else if (item.phase === 'running') badge = `<span class="fsg-badge fsg-badge--unknown">判定中…</span>`;
       else if (item.phase === 'error') badge = `<span class="fsg-badge fsg-badge--bad">失败</span>`;
       else {
         const r = item.report;
         if (r.status === 'sanctioned') {
-          badge = `<span class="fsg-badge fsg-badge--bad">被制裁</span>`;
-          ev = r.hitIds.map((id) => {
-            const c = r.checks.find((x) => x.id === id);
-            return `<div class="fsg-list-ev">${esc(c.label)}：${esc(c.reason)}</div>`;
-          }).join('');
+          badge = `<span class="fsg-badge fsg-badge--bad">被制裁 · 保留旧版本</span>`;
+          actions = `<span class="fsg-keep fsg-keep--inline">已禁用同步 · 保留旧版本</span>`;
         } else if (r.status === 'normal') {
-          badge = `<span class="fsg-badge fsg-badge--ok">正常</span>`;
+          badge = `<span class="fsg-badge fsg-badge--ok">正常 · 可同步</span>`;
+          actions = `<button class="fsg-btn fsg-btn--primary fsg-btn--sm" data-act="sync-row" data-idx="${idx}" ${item.syncing ? 'disabled' : ''}>${item.syncing ? '同步中…' : '一键同步'}</button>`;
         } else {
           badge = `<span class="fsg-badge fsg-badge--unknown">无法判定</span>`;
+          actions = `<span class="fsg-keep fsg-keep--muted fsg-keep--inline">数据不足，不提供同步</span>`;
         }
       }
-      return `<li class="fsg-list-row">
+      return `<li class="fsg-list-row" data-idx="${idx}">
         <div class="fsg-list-main">
           <a class="fsg-list-repo" href="/${esc(item.full)}" target="_blank" rel="noopener">${esc(item.full)}</a>
           ${badge}
         </div>
-        <div class="fsg-list-up">上游 ${esc(item.upstream.full)}</div>
-        ${ev}
+        <div class="fsg-list-up">上游 <a href="/${esc(item.upstream.full)}" target="_blank" rel="noopener">${esc(item.upstream.full)}</a></div>
+        ${listEvidence(item)}
+        ${item.syncNote ? `<div class="fsg-note fsg-note--row">${esc(item.syncNote)}</div>` : ''}
+        ${actions ? `<div class="fsg-list-actions">${actions}</div>` : ''}
       </li>`;
     }).join('');
     return `<ul class="fsg-list">${rows}</ul>`;
@@ -260,20 +299,43 @@
 
   async function runListScan() {
     const myKey = state.key;
-    const repos = FSG.collectForkReposFromListPage();
-    state.list = repos.map((r) => ({ ...r, report: null, phase: 'pending' }));
+    const cfg = await FSG.readConfig();
+    if (state.key !== myKey) return;
+
+    // 先显示当前页已能看到的 fork（即时反馈），再拉全量列表
+    const domRepos = FSG.collectForkReposFromListPage();
+    state.list = domRepos.map((r) => ({ ...r, report: null, phase: 'pending', syncing: false, syncNote: '' }));
     state.listDone = 0;
-    state.listTotal = repos.length;
-    if (!repos.length) {
+    state.listTotal = domRepos.length;
+    state.listRunning = true;
+    state.listNote = '正在读取全部 fork 列表…';
+    render();
+
+    let all = domRepos;
+    let source = 'dom';
+    try {
+      const res = await FSG.listForkRepos(state.route.user, cfg);
+      if (state.key !== myKey) return;
+      if (res && res.repos && res.repos.length) {
+        all = res.repos;
+        source = res.source;
+      }
+    } catch (_) { /* 保留 DOM 结果 */ }
+    state.listSource = source;
+    state.list = all.map((r) => ({ ...r, report: null, phase: 'pending', syncing: false, syncNote: '' }));
+    state.listTotal = all.length;
+    state.listDone = 0;
+    state.listNote = source === 'api' ? `来源：GitHub API 全量列表（${all.length} 个 fork）`
+      : `来源：仓库列表页全部分页（${all.length} 个 fork）`;
+    if (!all.length) {
+      state.listRunning = false;
       render();
       return;
     }
-    state.listRunning = true;
     render();
 
-    const cfg = await FSG.readConfig();
     const queue = state.list.slice();
-    const workers = Array.from({ length: 2 }, () => (async () => {
+    const workers = Array.from({ length: 3 }, () => (async () => {
       while (queue.length && state.key === myKey) {
         const item = queue.shift();
         item.phase = 'running';
@@ -341,13 +403,72 @@
     return { ok: true, how: 'native-ui', confirmed: !!confirm };
   }
 
-  async function syncViaBackground() {
+  function readPageCsrf(owner, repo) {
     try {
-      const resp = await chrome.runtime.sendMessage({
-        type: 'fsg:sync',
-        owner: state.route.owner,
-        repo: state.route.repo,
+      const embedded = FSG.parseEmbeddedPayload(document);
+      const tokens = embedded && embedded.csrf;
+      if (!tokens || typeof tokens !== 'object') return '';
+      const want = `/${owner}/${repo}/branches`.toLowerCase();
+      for (const key of Object.keys(tokens)) {
+        if (key.toLowerCase() === want && tokens[key] && tokens[key].post) return String(tokens[key].post);
+      }
+      for (const key of Object.keys(tokens)) {
+        if (key.toLowerCase().indexOf(`/${owner}/${repo}/`.toLowerCase()) === 0 && tokens[key] && tokens[key].post) {
+          return String(tokens[key].post);
+        }
+      }
+      for (const key of Object.keys(tokens)) {
+        if (tokens[key] && tokens[key].post) return String(tokens[key].post);
+      }
+    } catch (_) { /* ignore */ }
+    const meta = document.querySelector('meta[name="csrf-token"]');
+    return meta ? String(meta.getAttribute('content') || '') : '';
+  }
+
+  function readPageBranch() {
+    try {
+      const embedded = FSG.parseEmbeddedPayload(document);
+      if (embedded && embedded.refInfo && embedded.refInfo.name) return embedded.refInfo.name;
+      if (embedded && embedded.repo && embedded.repo.defaultBranch) return embedded.repo.defaultBranch;
+    } catch (_) { /* ignore */ }
+    return '';
+  }
+
+  async function syncViaBackground(owner, repo) {
+    const o = owner || state.route.owner;
+    const r = repo || state.route.repo;
+    const onRepoPage = (o === state.route.owner && r === state.route.repo && state.route.kind === 'repo');
+    const csrf = onRepoPage ? readPageCsrf(o, r) : '';
+    const branch = onRepoPage ? readPageBranch() : '';
+
+    // 1) 网页同源接口：POST /{owner}/{repo}/merge-upstream（需要页面 CSRF，仅在仓库页可用）
+    if (csrf) {
+      try {
+        const webResp = await chrome.runtime.sendMessage({
+          type: 'fsg:sync-web', owner: o, repo: r, branch, csrf,
+        });
+        if (webResp && webResp.ok) return webResp;
+        // 409/404/401 等明确业务结果直接返回，不再尝试别的路径
+        if (webResp && (webResp.status === 409 || webResp.status === 404 || webResp.status === 401 || webResp.status === 403)) return webResp;
+      } catch (_) { /* 继续 PAT */ }
+    }
+
+    // 2) PAT 路线：GitHub 官方 REST merge-upstream
+    try {
+      const apiResp = await chrome.runtime.sendMessage({
+        type: 'fsg:sync', owner: o, repo: r, branch,
       });
+      if (apiResp && apiResp.ok) return apiResp;
+      if (apiResp && apiResp.reason && apiResp.reason !== 'no-token') return apiResp;
+    } catch (_) { /* 继续 */ }
+
+    // 3) 两条路都不通（列表页无 CSRF 且未配 PAT）
+    return { ok: false, reason: 'need-tab' };
+  }
+
+  async function openSyncTab(owner, repo) {
+    try {
+      const resp = await chrome.runtime.sendMessage({ type: 'fsg:open-sync-tab', owner, repo });
       return resp || { ok: false, reason: 'no-response' };
     } catch (err) {
       return { ok: false, reason: String(err) };
@@ -356,14 +477,18 @@
 
   function describeSync(result) {
     if (result && result.ok) {
-      return result.how === 'api'
-        ? `已通过 merge-upstream 接口同步分支 ${result.branch || ''}`.trim()
-        : '已触发 GitHub 原生 Sync fork（并确认 Update branch），页面会自动刷新分支状态';
+      if (result.how === 'api') return `已通过 merge-upstream 接口同步分支 ${result.branch || ''}`.trim();
+      if (result.how === 'web') return `已通过 GitHub 网页同步接口 merge-upstream 同步分支（HTTP ${result.status || 200}）`;
+      if (result.how === 'tab') return '已打开该仓库页面，正在用页面内的原生 Sync fork 同步…';
+      return '已触发 GitHub 原生 Sync fork（并确认 Update branch），页面会自动刷新分支状态';
     }
     const reason = result && result.reason ? result.reason : '未知错误';
+    if (reason === 'need-tab') return '已打开该仓库页面，将在新标签页内触发原生 Sync fork。';
     if (reason === 'no-native-button') return '未找到原生 Sync fork 按钮（可能已是最新或页面结构变化），且未配置 PAT。可在设置页填入 PAT 后重试。';
-    if (reason === 'no-token') return '未找到原生 Sync fork 按钮；设置页未配置 PAT，无法通过 API 同步。';
+    if (reason === 'no-token') return '未找到原生 Sync fork 按钮；设置页未配置 PAT，且网页同步接口不可用。';
     if (reason === 'conflict') return '同步被拒绝：fork 与上游存在冲突，需要手动解决。';
+    if (reason === 'not-found') return '同步被拒绝：上游不可访问或仓库不存在（HTTP 404）。';
+    if (String(reason).indexOf('auth') === 0) return '同步被拒绝：当前登录会话无权同步该仓库（' + reason + '）。';
     return `同步失败：${reason}`;
   }
 
@@ -377,12 +502,39 @@
     try {
       result = await triggerNativeSync();
       if (!result.ok) result = await syncViaBackground();
+      if (!result.ok && result.reason === 'need-tab') {
+        result = await openSyncTab(state.route.owner, state.route.repo);
+      }
     } catch (err) {
       result = { ok: false, reason: String(err) };
     }
 
     state.syncing = false;
     state.syncNote = describeSync(result);
+    if (result && result.ok) state.autoSync = true;
+    render();
+  }
+
+  async function doSyncRow(idx) {
+    const item = state.list[idx];
+    if (!item || item.syncing) return;
+    const r = item.report;
+    if (!r || r.status !== 'normal') return;
+    item.syncing = true;
+    item.syncNote = '';
+    render();
+
+    let result;
+    try {
+      result = await syncViaBackground(item.owner, item.repo);
+      if (!result.ok && result.reason === 'need-tab') {
+        result = await openSyncTab(item.owner, item.repo);
+      }
+    } catch (err) {
+      result = { ok: false, reason: String(err) };
+    }
+    item.syncing = false;
+    item.syncNote = describeSync(result);
     render();
   }
 
@@ -402,6 +554,8 @@
       try { chrome.runtime.sendMessage({ type: 'fsg:open-options' }); } catch (_) { /* ignore */ }
     } else if (act === 'sync') {
       doSync();
+    } else if (act === 'sync-row') {
+      doSyncRow(Number(btn.getAttribute('data-idx')));
     }
   }
 
@@ -415,6 +569,18 @@
   }
 
   /* ---------- 启动 ---------- */
+
+  async function maybeAutoSync() {
+    if (state.route.kind !== 'repo') return;
+    if (!readAutoSyncFlag()) return;
+    if (!state.report || state.report.status !== 'normal') return;
+    // 等原生 Sync fork 按钮渲染出来（最多 ~4.5s）
+    for (let i = 0; i < 15; i++) {
+      if (findSyncForkButton()) break;
+      await sleep(300);
+    }
+    if (state.report && state.report.status === 'normal') await doSync();
+  }
 
   function boot() {
     const shadow = ensureShadow();
@@ -433,8 +599,9 @@
       state.route = route;
       state.key = route.key;
       render();
-      if (route.kind === 'repo') runRepoAnalysis(false);
-      else runListScan();
+      if (route.kind === 'repo') {
+        runRepoAnalysis(false).then(() => maybeAutoSync());
+      } else runListScan();
     } else {
       render();
     }

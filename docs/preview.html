@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>ForkSanctionGuard preview</title>
+<link rel="stylesheet" href="../src/panel.css">
+<style>
+  html, body { margin: 0; padding: 0; }
+  body {
+    width: 1440px; height: 860px; overflow: hidden;
+    font: 14px/1.6 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+    color: #1f2328; background: #ffffff;
+  }
+  .gh-top { height: 56px; background: #24292f; display: flex; align-items: center; padding: 0 24px; gap: 18px; color: #f0f6fc; font-weight: 600; }
+  .gh-top .logo { width: 26px; height: 26px; border-radius: 50%; background: #f0f6fc; }
+  .gh-top .path { color: #9aa4b2; font-weight: 400; }
+  .gh-body { display: flex; padding: 28px 32px; gap: 32px; }
+  .gh-main { flex: 1 1 auto; min-width: 0; }
+  .gh-title { font-size: 22px; font-weight: 700; margin: 0 0 6px; }
+  .gh-title span { color: #57606a; font-weight: 400; }
+  .gh-sub { color: #57606a; font-size: 13px; margin-bottom: 18px; }
+  .gh-card { border: 1px solid #d0d7de; border-radius: 8px; overflow: hidden; margin-bottom: 14px; }
+  .gh-card-head { background: #f6f8fa; border-bottom: 1px solid #d0d7de; padding: 8px 14px; font-weight: 600; font-size: 13px; display: flex; justify-content: space-between; }
+  .gh-row { display: flex; gap: 12px; padding: 9px 14px; border-bottom: 1px solid #eaeef2; font-size: 13px; }
+  .gh-row:last-child { border-bottom: 0; }
+  .gh-row .ico { width: 16px; height: 16px; border-radius: 3px; background: #d0d7de; margin-top: 3px; }
+  .gh-row .nm { color: #0969da; font-weight: 500; }
+  .gh-row .msg { color: #57606a; flex: 1 1 auto; }
+  .gh-row .ago { color: #57606a; }
+  .gh-side { width: 380px; flex: 0 0 380px; }
+
+  /* 面板在预览里绝对定位，两栏并排 */
+  #fsg-host { position: absolute; width: 380px; }
+  #host-a { left: 32px; top: 520px; }
+  #host-b { left: 452px; top: 520px; }
+  #host-c { left: 872px; top: 520px; }
+  .cap { position: absolute; font: 600 13px/1 "Segoe UI", "Microsoft YaHei", sans-serif; color: #57606a; letter-spacing: .3px; }
+  #cap-a { left: 32px; top: 492px; }
+  #cap-b { left: 452px; top: 492px; }
+  #cap-c { left: 872px; top: 492px; }
+</style>
+</head>
+<body>
+  <div class="gh-top">
+    <div class="logo"></div>
+    <div>Nefelibatic / fork-sanction-guard</div>
+    <div class="path">Public</div>
+  </div>
+
+  <div class="gh-body">
+    <div class="gh-main">
+      <h1 class="gh-title">react <span>forked from facebook/react</span></h1>
+      <div class="gh-sub">你的 fork 仓库页 · 右下角面板自动判定上游状态</div>
+
+      <div class="gh-card">
+        <div class="gh-card-head"><span>main</span><span>Sync fork</span></div>
+        <div class="gh-row"><span class="ico"></span><span class="nm">packages</span><span class="msg">Update bundle config</span><span class="ago">3 days ago</span></div>
+        <div class="gh-row"><span class="ico"></span><span class="nm">scripts</span><span class="msg">Fix build script</span><span class="ago">3 days ago</span></div>
+        <div class="gh-row"><span class="ico"></span><span class="nm">README.md</span><span class="msg">docs: update readme</span><span class="ago">5 days ago</span></div>
+        <div class="gh-row"><span class="ico"></span><span class="nm">package.json</span><span class="msg">release v19.0.0</span><span class="ago">1 week ago</span></div>
+      </div>
+
+      <div class="gh-card">
+        <div class="gh-card-head"><span>About</span><span></span></div>
+        <div class="gh-row"><span class="msg">ForkSanctionGuard 判定逻辑：stale / stub / unreachable 三项任一命中即标记「被制裁」并禁用同步。</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="cap" id="cap-a">① 正常 → 显示「一键同步 fork」</div>
+  <div class="cap" id="cap-b">② 被制裁 → 保留旧版本，禁用同步</div>
+  <div class="cap" id="cap-c">③ 上游 404 / 451</div>
+
+  <div id="host-a">
+    <div id="fsg-panel">
+      <div class="fsg-head">
+        <span class="fsg-brand"><span class="fsg-logo"></span>ForkSanctionGuard</span>
+        <span class="fsg-head-actions">
+          <button class="fsg-icon-btn">↻</button><button class="fsg-icon-btn">⚙</button><button class="fsg-icon-btn">▾</button>
+        </span>
+      </div>
+      <div class="fsg-body">
+        <div class="fsg-row"><span class="fsg-k">当前 fork</span><span class="fsg-v">Nefelibatic/react</span></div>
+        <div class="fsg-row"><span class="fsg-k">上游</span><span class="fsg-v"><a href="#">facebook/react</a></span></div>
+        <div class="fsg-status"><span class="fsg-badge fsg-badge--ok">正常 · 可同步</span></div>
+        <ul class="fsg-checks">
+          <li class="fsg-check fsg-check--clear">
+            <div class="fsg-check-head"><span class="fsg-dot"></span><span class="fsg-check-label">上游长期无新提交（停更）</span><span class="fsg-flag">未命中</span></div>
+            <div class="fsg-check-reason">上游最后提交于 2026-12-22，距今 4 天（阈值 365 天）</div>
+            <div class="fsg-check-ev">证据：<a href="#">提交 a1b2c3d</a> · <a href="#">提交历史</a></div>
+          </li>
+          <li class="fsg-check fsg-check--clear">
+            <div class="fsg-check-head"><span class="fsg-dot"></span><span class="fsg-check-label">上游文件被清空（仅剩声明类文本文件）</span><span class="fsg-flag">未命中</span></div>
+            <div class="fsg-check-reason">上游顶层含 42 个文件、9 个目录，其中 38 个非声明类文件</div>
+            <div class="fsg-check-ev">证据：<a href="#">上游文件列表</a> · <a href="#">仓库体积 24,918 KB</a></div>
+          </li>
+          <li class="fsg-check fsg-check--clear">
+            <div class="fsg-check-head"><span class="fsg-dot"></span><span class="fsg-check-label">上游返回 404 / 451</span><span class="fsg-flag">未命中</span></div>
+            <div class="fsg-check-reason">上游可访问（页面 HTTP 200，API HTTP 200）</div>
+            <div class="fsg-check-ev">证据：<a href="#">facebook/react</a></div>
+          </li>
+        </ul>
+        <div class="fsg-actions"><button class="fsg-btn fsg-btn--primary">一键同步 fork</button></div>
+        <div class="fsg-foot">判定时间 2026-12-26 14:38 · 点击 ↻ 重新判定</div>
+      </div>
+    </div>
+  </div>
+
+  <div id="host-b">
+    <div id="fsg-panel">
+      <div class="fsg-head">
+        <span class="fsg-brand"><span class="fsg-logo"></span>ForkSanctionGuard</span>
+        <span class="fsg-head-actions">
+          <button class="fsg-icon-btn">↻</button><button class="fsg-icon-btn">⚙</button><button class="fsg-icon-btn">▾</button>
+        </span>
+      </div>
+      <div class="fsg-body">
+        <div class="fsg-row"><span class="fsg-k">当前 fork</span><span class="fsg-v">Nefelibatic/widget</span></div>
+        <div class="fsg-row"><span class="fsg-k">上游</span><span class="fsg-v"><a href="#">some-org/widget</a></span></div>
+        <div class="fsg-status"><span class="fsg-badge fsg-badge--bad">被制裁 · 保留旧版本</span></div>
+        <ul class="fsg-checks">
+          <li class="fsg-check fsg-check--hit">
+            <div class="fsg-check-head"><span class="fsg-dot"></span><span class="fsg-check-label">上游长期无新提交（停更）</span><span class="fsg-flag">命中</span></div>
+            <div class="fsg-check-reason">上游最后提交于 2024-03-11，距今 1020 天（阈值 365 天）</div>
+            <div class="fsg-check-ev">证据：<a href="#">提交 9f8e7d6</a> · <a href="#">提交历史</a></div>
+          </li>
+          <li class="fsg-check fsg-check--hit">
+            <div class="fsg-check-head"><span class="fsg-dot"></span><span class="fsg-check-label">上游文件被清空（仅剩声明类文本文件）</span><span class="fsg-flag">命中</span></div>
+            <div class="fsg-check-reason">上游顶层仅剩 2 个声明类文本文件：README.md、LICENSE（无目录、无代码文件）</div>
+            <div class="fsg-check-ev">证据：<a href="#">上游文件列表</a> · <a href="#">仓库体积 2 KB</a> · <a href="#">README.md</a> · <a href="#">LICENSE</a></div>
+          </li>
+          <li class="fsg-check fsg-check--clear">
+            <div class="fsg-check-head"><span class="fsg-dot"></span><span class="fsg-check-label">上游返回 404 / 451</span><span class="fsg-flag">未命中</span></div>
+            <div class="fsg-check-reason">上游可访问（页面 HTTP 200，API HTTP 200）</div>
+            <div class="fsg-check-ev">证据：<a href="#">some-org/widget</a></div>
+          </li>
+        </ul>
+        <div class="fsg-actions"><div class="fsg-keep">已禁用同步 · 保留当前旧版本 fork</div></div>
+        <div class="fsg-foot">判定时间 2026-12-26 14:38 · 点击 ↻ 重新判定</div>
+      </div>
+    </div>
+  </div>
+
+  <div id="host-c">
+    <div id="fsg-panel">
+      <div class="fsg-head">
+        <span class="fsg-brand"><span class="fsg-logo"></span>ForkSanctionGuard</span>
+        <span class="fsg-head-actions">
+          <button class="fsg-icon-btn">↻</button><button class="fsg-icon-btn">⚙</button><button class="fsg-icon-btn">▾</button>
+        </span>
+      </div>
+      <div class="fsg-body">
+        <div class="fsg-row"><span class="fsg-k">当前 fork</span><span class="fsg-v">Nefelibatic/legacy-ui</span></div>
+        <div class="fsg-row"><span class="fsg-k">上游</span><span class="fsg-v"><a href="#">blocked-org/legacy-ui</a></span></div>
+        <div class="fsg-status"><span class="fsg-badge fsg-badge--bad">被制裁 · 保留旧版本</span></div>
+        <ul class="fsg-checks">
+          <li class="fsg-check fsg-check--unknown">
+            <div class="fsg-check-head"><span class="fsg-dot"></span><span class="fsg-check-label">上游长期无新提交（停更）</span><span class="fsg-flag">未知</span></div>
+            <div class="fsg-check-reason">无法取得上游最后提交时间（上游页面不可达）</div>
+            <div class="fsg-check-ev">证据：<a href="#">提交历史</a></div>
+          </li>
+          <li class="fsg-check fsg-check--unknown">
+            <div class="fsg-check-head"><span class="fsg-dot"></span><span class="fsg-check-label">上游文件被清空（仅剩声明类文本文件）</span><span class="fsg-flag">未知</span></div>
+            <div class="fsg-check-reason">无法取得上游顶层文件列表（上游页面不可达）</div>
+            <div class="fsg-check-ev">证据：<a href="#">上游文件列表</a></div>
+          </li>
+          <li class="fsg-check fsg-check--hit">
+            <div class="fsg-check-head"><span class="fsg-dot"></span><span class="fsg-check-label">上游返回 404 / 451</span><span class="fsg-flag">命中</span></div>
+            <div class="fsg-check-reason">上游页面返回 HTTP 451（因法律原因不可用）</div>
+            <div class="fsg-check-ev">证据：<a href="#">blocked-org/legacy-ui（HTTP 451）</a></div>
+          </li>
+        </ul>
+        <div class="fsg-actions"><div class="fsg-keep">已禁用同步 · 保留当前旧版本 fork</div></div>
+        <div class="fsg-foot">判定时间 2026-12-26 14:38 · 点击 ↻ 重新判定</div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>
